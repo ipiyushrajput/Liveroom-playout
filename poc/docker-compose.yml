@@ -1,0 +1,49 @@
+services:
+  # Ingest gateway: field encoders push SRT/RTMP here; engine pulls clean copies;
+  # browser previews (HLS/WebRTC) come from here too.
+  gateway:
+    image: bluenviron/mediamtx:1.9.3
+    restart: unless-stopped
+    volumes:
+      - ./gateway/mediamtx.yml:/mediamtx.yml:ro
+    ports:
+      - "1935:1935"        # RTMP ingest (OBS etc.)
+      - "8890:8890/udp"    # SRT ingest
+      - "8888:8888"        # HLS previews
+      - "8889:8889"        # WebRTC previews
+
+  # The playout engine: one channel, continuous SRT mezzanine output.
+  engine:
+    build: ./engine
+    restart: unless-stopped
+    depends_on:
+      - gateway
+    environment:
+      # engine emits TS on local UDP; entrypoint's srt-live-transmit relay
+      # serves it as an SRT listener on :9998
+      OUTPUT_URI: "udp://127.0.0.1:10000"
+      HOUSE_WIDTH: "1280"
+      HOUSE_HEIGHT: "720"
+      HOUSE_FPS: "25"
+      VIDEO_BITRATE_KBPS: "3000"
+      ASSETS_DIR: "/assets"
+    volumes:
+      - assets:/assets
+    ports:
+      - "8080:8080"        # control API
+      - "9998:9998/udp"    # SRT mezzanine output (transcoder pulls this)
+
+  # Simulated field reporter: pushes a live test feed to the gateway.
+  # Opt-in:  docker compose --profile demo up -d sim-feed
+  sim-feed:
+    image: linuxserver/ffmpeg:7.1.1
+    profiles: ["demo"]
+    restart: unless-stopped
+    depends_on:
+      - gateway
+    entrypoint: ["/bin/sh", "/sim/live-feed.sh"]
+    volumes:
+      - ./sim:/sim:ro
+
+volumes:
+  assets:

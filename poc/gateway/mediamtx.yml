@@ -1,0 +1,22 @@
+# Liveroom PoC ingest gateway.
+# Field encoders push here (SRT/RTMP); the playout engine pulls a clean copy;
+# the browser can watch low-latency previews (WebRTC/HLS) of every input.
+
+logLevel: info
+
+rtmp: yes
+rtmpAddress: :1935
+
+srt: yes
+srtAddress: :8890
+
+hls: yes
+hlsAddress: :8888
+hlsVariant: lowLatency
+
+webrtc: yes
+webrtcAddress: :8889
+
+# PoC: accept any path, no auth. Production: per-source publish tokens.
+paths:
+  all_others:
