@@ -9,10 +9,19 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 
 DATA_DIR = Path(os.environ.get("LIVEROOM_DATA", ROOT_DIR / "data"))
-MEDIA_DIR = DATA_DIR / "media"          # uploaded assets
-PREVIEW_DIR = DATA_DIR / "preview"      # HLS output (also the UI preview)
-OVERLAY_DIR = DATA_DIR / "overlays"     # ticker.txt / bug.txt / logo images
+MEDIA_DIR = DATA_DIR / "media"          # uploaded assets (rows are channel-scoped)
+CHANNELS_DIR = DATA_DIR / "channels"    # per-channel runtime dirs
 DB_PATH = DATA_DIR / "liveroom.db"
+
+
+def preview_dir(channel_id: int) -> Path:
+    # HLS files live directly here so the /preview static mount (on
+    # CHANNELS_DIR) serves them as /preview/{channel_id}/live.m3u8
+    return CHANNELS_DIR / str(channel_id)
+
+
+def overlay_dir(channel_id: int) -> Path:
+    return CHANNELS_DIR / str(channel_id) / "overlays"
 
 # house format — every producer conforms sources to this before the encoder
 HOUSE_WIDTH = int(os.environ.get("HOUSE_WIDTH", "1280"))
@@ -34,5 +43,5 @@ API_PORT = int(os.environ.get("LIVEROOM_PORT", "8080"))
 
 
 def ensure_dirs() -> None:
-    for d in (DATA_DIR, MEDIA_DIR, PREVIEW_DIR, OVERLAY_DIR):
+    for d in (DATA_DIR, MEDIA_DIR, CHANNELS_DIR):
         d.mkdir(parents=True, exist_ok=True)

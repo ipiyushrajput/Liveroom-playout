@@ -1,4 +1,4 @@
-"""Rundown (schedule) CRUD + as-run log."""
+"""Per-channel rundown (schedule) CRUD + as-run log."""
 
 import datetime as dt
 
@@ -7,9 +7,14 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import AsRunEntry, Asset, RundownItem
+from ..models import AsRunEntry, Asset, Channel, RundownItem
 
-router = APIRouter(prefix="/api/rundown", tags=["rundown"])
+router = APIRouter(prefix="/api/channels/{channel_id}/rundown", tags=["rundown"])
+
+
+def _require_channel(db: Session, channel_id: int):
+    if db.get(Channel, channel_id) is None:
+        raise HTTPException(404, "channel not found")
 
 
 def _parse_utc(value: str) -> dt.datetime:
@@ -23,9 +28,13 @@ def _parse_utc(value: str) -> dt.datetime:
 
 
 @router.get("")
-def list_items(db: Session = Depends(get_db)):
-    items = db.query(RundownItem).order_by(RundownItem.start_at).all()
-    assets = {a.id: a for a in db.query(Asset).all()}
+def list_items(channel_id: int, db: Session = Depends(get_db)):
+    _require_channel(db, channel_id)
+    items = (db.query(RundownItem)
+             .filter(RundownItem.channel_id == channel_id)
+             .order_by(RundownItem.start_at).all())
+    assets = {a.id: a for a in db.query(Asset)
+              .filter(Asset.channel_id == channel_id).all()}
     return [i.to_dict(assets.get(i.asset_id)) for i in items]
 
 
@@ -37,11 +46,14 @@ class NewItem(BaseModel):
 
 
 @router.post("", status_code=201)
-def add_item(body: NewItem, db: Session = Depends(get_db)):
+def add_item(channel_id: int, body: NewItem, db: Session = Depends(get_db)):
+    _require_channel(db, channel_id)
     asset = db.get(Asset, body.asset_id)
-    if not asset:
-        raise HTTPException(404, "asset not found")
-    item = RundownItem(asset_id=body.asset_id,
+    if not asset or asset.channel_id != channel_id:
+        raise HTTPException(404, "asset not found in this channel")
+    if asset.kind == "graphic":
+        raise HTTPException(422, "graphic assets cannot be scheduled to air")
+    item = RundownItem(channel_id=channel_id, asset_id=body.asset_id,
                        start_at=_parse_utc(body.start_at),
                        duration=body.duration, note=body.note)
     db.add(item)
@@ -50,9 +62,9 @@ def add_item(body: NewItem, db: Session = Depends(get_db)):
 
 
 @router.delete("/{item_id}")
-def delete_item(item_id: int, db: Session = Depends(get_db)):
+def delete_item(channel_id: int, item_id: int, db: Session = Depends(get_db)):
     item = db.get(RundownItem, item_id)
-    if not item:
+    if not item or item.channel_id != channel_id:
         raise HTTPException(404, "rundown item not found")
     db.delete(item)
     db.commit()
@@ -60,7 +72,9 @@ def delete_item(item_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/asrun")
-def as_run(limit: int = 50, db: Session = Depends(get_db)):
+def as_run(channel_id: int, limit: int = 50, db: Session = Depends(get_db)):
+    _require_channel(db, channel_id)
     entries = (db.query(AsRunEntry)
+               .filter(AsRunEntry.channel_id == channel_id)
                .order_by(AsRunEntry.id.desc()).limit(limit).all())
     return [e.to_dict() for e in entries]

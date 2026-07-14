@@ -146,7 +146,7 @@ def slate_cmd(label: str = "LIVEROOM  •  STAND BY") -> list[str]:
 def _overlay_filters() -> str:
     """drawtext with textfile+reload=1: the API toggles overlays just by
     rewriting these files — no encoder restart, applied within a frame.
-    Paths are relative because the encoder runs with cwd=PREVIEW_DIR
+    Paths are relative because the encoder runs with cwd = the channel dir
     (dodges Windows drive-colon escaping inside filter strings)."""
     font = "font=Sans"
     fontfile = os.environ.get("LIVEROOM_FONTFILE")
@@ -155,22 +155,32 @@ def _overlay_filters() -> str:
         font = f"fontfile='{escaped}'"
     h = config.HOUSE_HEIGHT
     bug = (
-        f"drawtext=textfile=../overlays/bug.txt:reload=1:{font}:"
+        f"drawtext=textfile=overlays/bug.txt:reload=1:{font}:"
         f"fontsize={h // 20}:fontcolor=white:borderw=3:bordercolor=black:"
         f"x=w-tw-40:y=36"
     )
     ticker = (
-        f"drawtext=textfile=../overlays/ticker.txt:reload=1:{font}:"
+        f"drawtext=textfile=overlays/ticker.txt:reload=1:{font}:"
         f"fontsize={h // 24}:fontcolor=white:borderw=3:bordercolor=black:"
         f"x=w-mod(t*{config.HOUSE_WIDTH // 8}\\,w+tw):y=h-th-24"
     )
     return f"{bug},{ticker}"
 
 
-def encoder_cmd(srt_url: str | None = None, rtmp_url: str | None = None) -> list[str]:
+def encoder_cmd() -> list[str]:
+    """The per-channel output encoder. One encode, two fixed sinks:
+    HLS preview files (cwd = the channel's preview dir) and MPEG-TS on
+    stdout — Python fans stdout out to the live output pushers, so outputs
+    can be attached/detached without ever touching this process."""
     fps = config.HOUSE_FPS
     gop = fps * config.GOP_SECONDS
-    cmd = [
+    hls_opts = (
+        f"f=hls:hls_time={config.HLS_SEGMENT_SECONDS}:"
+        f"hls_list_size={config.HLS_LIST_SIZE}:"
+        "hls_flags=delete_segments+independent_segments:"
+        "hls_segment_filename=seg_%05d.ts"
+    )
+    return [
         ffmpeg_bin(), "-hide_banner", "-loglevel", "error", "-nostdin",
         # tolerate the timestamp reset that happens at every producer swap
         "-fflags", "+genpts+igndts+discardcorrupt",
@@ -185,31 +195,35 @@ def encoder_cmd(srt_url: str | None = None, rtmp_url: str | None = None) -> list
         "-c:a", "aac", "-b:a", f"{config.AUDIO_BITRATE_K}k",
         "-ar", str(config.HOUSE_AUDIO_RATE), "-ac", "2",
         "-map", "0:v:0", "-map", "0:a:0",
+        "-flags", "+global_header",
+        "-f", "tee", f"[{hls_opts}]live.m3u8|[f=mpegts]pipe:1",
     ]
 
-    hls_opts = (
-        f"f=hls:hls_time={config.HLS_SEGMENT_SECONDS}:"
-        f"hls_list_size={config.HLS_LIST_SIZE}:"
-        "hls_flags=delete_segments+independent_segments:"
-        "hls_segment_filename=seg_%05d.ts"
-    )
-    extra = []
-    if srt_url:
-        extra.append(f"[f=mpegts:onfail=ignore]{srt_url}")
-    if rtmp_url:
-        extra.append(f"[f=flv:onfail=ignore]{rtmp_url}")
 
-    if extra:
-        # one encode, many outputs; cwd=PREVIEW_DIR keeps HLS paths relative
-        tee = "|".join([f"[{hls_opts}]live.m3u8"] + extra)
-        cmd += ["-flags", "+global_header", "-f", "tee", tee]
-    else:
-        cmd += [
-            "-f", "hls",
-            "-hls_time", str(config.HLS_SEGMENT_SECONDS),
-            "-hls_list_size", str(config.HLS_LIST_SIZE),
-            "-hls_flags", "delete_segments+independent_segments",
-            "-hls_segment_filename", "seg_%05d.ts",
-            "live.m3u8",
-        ]
-    return cmd
+# --------------------------------------------------------------------------
+# live output pushers: -c copy relays fed by the encoder's TS stdout
+# --------------------------------------------------------------------------
+
+def pusher_cmd(kind: str, target: str) -> list[str]:
+    """One live output. kind: 'rtmp' | 'srt-caller' | 'srt-listener'.
+    target: rtmp url, srt url, or (listener) a port number/url."""
+    base = [ffmpeg_bin(), "-hide_banner", "-loglevel", "error", "-nostdin",
+            "-f", "mpegts", "-i", "pipe:0", "-c", "copy"]
+    if kind == "rtmp":
+        return base + ["-f", "flv", target]
+    if kind == "srt-caller":
+        url = target if target.startswith("srt://") else f"srt://{target}"
+        sep = "&" if "?" in url else "?"
+        return base + ["-f", "mpegts", f"{url}{sep}mode=caller"
+                       if "mode=" not in url else url]
+    if kind == "srt-listener":
+        port = target.strip()
+        if port.startswith("srt://"):
+            url = port
+            sep = "&" if "?" in url else "?"
+            if "mode=" not in url:
+                url = f"{url}{sep}mode=listener"
+        else:
+            url = f"srt://0.0.0.0:{port}?mode=listener"
+        return base + ["-f", "mpegts", url]
+    raise ValueError(f"unknown output kind: {kind}")

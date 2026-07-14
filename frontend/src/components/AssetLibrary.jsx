@@ -5,9 +5,10 @@ const KINDS = [
   ['content', 'Content'],
   ['ad', 'Ad'],
   ['filler', 'Filler'],
+  ['graphic', 'Graphic (image)'],
 ]
 
-export default function AssetLibrary({ assets, refresh, onError }) {
+export default function AssetLibrary({ cid, assets, refresh, onError }) {
   const fileRef = useRef(null)
   const [kind, setKind] = useState('content')
   const [progress, setProgress] = useState(null)
@@ -19,13 +20,13 @@ export default function AssetLibrary({ assets, refresh, onError }) {
   const upload = (file) => {
     if (!file) return
     setProgress(0)
-    api.uploadAsset(file, kind, null, setProgress)
+    api.uploadAsset(cid, file, kind, null, setProgress)
       .then(() => { setProgress(null); refresh() })
       .catch((e) => { setProgress(null); onError(e) })
   }
 
   const addUrl = () => {
-    api.addUrlAsset(url.trim(), urlKind, urlName.trim())
+    api.addUrlAsset(cid, url.trim(), urlKind, urlName.trim())
       .then(() => { setUrl(''); setUrlName(''); refresh() })
       .catch(onError)
   }
@@ -45,9 +46,9 @@ export default function AssetLibrary({ assets, refresh, onError }) {
           onClick={() => fileRef.current?.click()}
         >
           {progress === null
-            ? 'Drop an MP4/MOV/MKV here, or click to browse'
+            ? 'Drop a video (MP4/MOV/MKV) or image (PNG/JPG for graphics) here, or click to browse'
             : `Uploading… ${progress}%`}
-          <input ref={fileRef} type="file" accept="video/*,.ts,.mxf" hidden
+          <input ref={fileRef} type="file" accept="video/*,image/*,.ts,.mxf" hidden
                  onChange={(e) => upload(e.target.files?.[0])} />
         </div>
         <label className="inline">Tag as
@@ -95,7 +96,7 @@ export default function AssetLibrary({ assets, refresh, onError }) {
                 </td>
                 <td>
                   <button className="btn small danger"
-                          onClick={() => api.deleteAsset(a.id).then(refresh).catch(onError)}>
+                          onClick={() => api.deleteAsset(cid, a.id).then(refresh).catch(onError)}>
                     delete
                   </button>
                 </td>
