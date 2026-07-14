@@ -7,7 +7,7 @@ function toLocalInputValue(d) {
          `${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-export default function Rundown({ assets, status, onError }) {
+export default function Rundown({ cid, assets, status, onError }) {
   const [items, setItems] = useState([])
   const [asRun, setAsRun] = useState([])
   const [assetId, setAssetId] = useState('')
@@ -16,15 +16,15 @@ export default function Rundown({ assets, status, onError }) {
   const [note, setNote] = useState('')
 
   const refresh = () => {
-    api.rundown().then(setItems).catch(onError)
-    api.asRun().then(setAsRun).catch(() => {})
+    api.rundown(cid).then(setItems).catch(onError)
+    api.asRun(cid).then(setAsRun).catch(() => {})
   }
-  useEffect(() => { refresh(); const t = setInterval(refresh, 5000); return () => clearInterval(t) }, [])
+  useEffect(() => { refresh(); const t = setInterval(refresh, 5000); return () => clearInterval(t) }, [cid])
 
   const add = () => {
     // datetime-local is in the user's local time; send as ISO with zone
     const iso = new Date(startAt).toISOString()
-    api.addRundownItem({
+    api.addRundownItem(cid, {
       asset_id: Number(assetId),
       start_at: iso,
       duration: duration ? Number(duration) : null,
@@ -41,7 +41,7 @@ export default function Rundown({ assets, status, onError }) {
         <div className="rundown-form">
           <select value={assetId} onChange={(e) => setAssetId(e.target.value)}>
             <option value="">— pick an asset —</option>
-            {assets.map((a) => (
+            {assets.filter((a) => a.kind !== 'graphic').map((a) => (
               <option key={a.id} value={a.id}>
                 #{a.id} {a.name} ({a.kind}{a.is_live ? ', live' : ''})
               </option>
@@ -82,7 +82,7 @@ export default function Rundown({ assets, status, onError }) {
                   <td>{i.note || ''}</td>
                   <td>
                     <button className="btn small danger"
-                            onClick={() => api.deleteRundownItem(i.id).then(refresh).catch(onError)}>
+                            onClick={() => api.deleteRundownItem(cid, i.id).then(refresh).catch(onError)}>
                       delete
                     </button>
                   </td>

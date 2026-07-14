@@ -5,14 +5,33 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
 
-# asset kinds: content | ad | filler | overlay (image for bug/logo use)
+# asset kinds: content | ad | filler | graphic (image for bands/PIP art/logo)
 # source types: file (uploaded/local) | url (srt/rtmp/hls/http/rtsp/udp...)
+
+
+class Channel(Base):
+    __tablename__ = "channels"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime, default=lambda: dt.datetime.now(dt.timezone.utc)
+    )
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "created_at": self.created_at.isoformat() if self.created_at else None,
+        }
 
 
 class Asset(Base):
     __tablename__ = "assets"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    channel_id: Mapped[int] = mapped_column(ForeignKey("channels.id"),
+                                            default=1, index=True)
     name: Mapped[str] = mapped_column(String, nullable=False)
     kind: Mapped[str] = mapped_column(String, default="content")
     source_type: Mapped[str] = mapped_column(String, default="file")
@@ -31,6 +50,7 @@ class Asset(Base):
     def to_dict(self) -> dict:
         return {
             "id": self.id,
+            "channel_id": self.channel_id,
             "name": self.name,
             "kind": self.kind,
             "source_type": self.source_type,
@@ -49,6 +69,8 @@ class RundownItem(Base):
     __tablename__ = "rundown_items"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    channel_id: Mapped[int] = mapped_column(ForeignKey("channels.id"),
+                                            default=1, index=True)
     asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), nullable=False)
     # absolute UTC start time
     start_at: Mapped[dt.datetime] = mapped_column(DateTime, nullable=False)
@@ -59,6 +81,7 @@ class RundownItem(Base):
     def to_dict(self, asset: Asset | None = None) -> dict:
         return {
             "id": self.id,
+            "channel_id": self.channel_id,
             "asset_id": self.asset_id,
             "asset": asset.to_dict() if asset else None,
             "start_at": self.start_at.replace(tzinfo=dt.timezone.utc).isoformat(),
@@ -71,6 +94,7 @@ class AsRunEntry(Base):
     __tablename__ = "as_run_log"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    channel_id: Mapped[int] = mapped_column(Integer, default=1, index=True)
     asset_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     asset_name: Mapped[str] = mapped_column(String, nullable=False)
     reason: Mapped[str] = mapped_column(String, nullable=False)  # manual|scheduled|fallback

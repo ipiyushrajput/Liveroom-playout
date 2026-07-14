@@ -81,3 +81,21 @@ label.inline { flex-direction: row; align-items: center; gap: 8px; margin-top: 1
 @media (max-width: 800px) {
   .url-form, .rundown-form { grid-template-columns: 1fr; }
 }
+
+/* --- v2: channel bar, GO LIVE, overlay sections, output chips --- */
+.channelbar { display: flex; align-items: center; gap: 8px; padding: 10px 0 0; flex-wrap: wrap; }
+.channelbar-label { color: var(--muted); font-size: 11px; letter-spacing: 1.5px; font-weight: 700; }
+.channelbar select { min-width: 200px; }
+.channelbar input { width: 170px; }
+
+.live-btn { background: var(--red); border-color: var(--red); color: #fff; font-weight: 700; }
+.output-chip { background: var(--panel); border: 1px solid var(--edge); border-radius: 12px; padding: 2px 8px; margin-left: 6px; white-space: nowrap; }
+.chip-x { background: none; border: none; color: var(--red); cursor: pointer; font-size: 14px; padding: 0 2px; }
+
+.golive-kinds { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.radio { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }
+
+.overlay-section { border-top: 1px solid var(--edge); padding-top: 10px; margin-top: 10px; }
+.overlay-section:first-of-type { border-top: none; margin-top: 0; padding-top: 0; }
+.overlay-title { color: var(--muted); font-size: 12px; letter-spacing: 0.6px; margin-bottom: 6px; font-weight: 600; text-transform: uppercase; }
+.active-layout { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); color: #fff; }

@@ -1,14 +1,13 @@
 """Liveroom Playout backend.
 
-Serves: the REST control-plane API, the WebSocket status feed, the HLS
-program output (/preview), uploaded media (/media), and — when built — the
-React frontend as static files at /.
+Serves: the REST control-plane API (multi-channel), the WebSocket status
+feed, per-channel HLS program previews (/preview/{channel_id}/), uploaded
+media (/media), and — when built — the React frontend at /.
 """
 
 import asyncio
 import logging
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import FastAPI, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
@@ -16,10 +15,10 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import config
-from .api import assets, channel as channel_api, rundown
-from .db import Base, engine as db_engine
+from .api import assets, channels, rundown
+from .db import migrate
 from .engine import ffmpeg as ff
-from .engine.channel import channel
+from .engine.channel import registry
 from .scheduler import scheduler
 from .ws import hub
 
@@ -33,7 +32,7 @@ FRONTEND_DIST = config.ROOT_DIR / "frontend" / "dist"
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     config.ensure_dirs()
-    Base.metadata.create_all(db_engine)
+    migrate()
     version = ff.check_ffmpeg()
     if version:
         log.info("ffmpeg found: %s", version)
@@ -44,16 +43,15 @@ async def lifespan(app: FastAPI):
     heartbeat = asyncio.create_task(hub.heartbeat())
     yield
     heartbeat.cancel()
-    if channel.engine.running:
-        channel.stop()
+    registry.stop_all()
 
 
 app = FastAPI(title="Liveroom Playout", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"],
                    allow_headers=["*"])
 
+app.include_router(channels.router)
 app.include_router(assets.router)
-app.include_router(channel_api.router)
 app.include_router(rundown.router)
 
 
@@ -65,11 +63,13 @@ async def ws_endpoint(ws: WebSocket):
 @app.get("/api/health")
 def health():
     return {"ok": True, "ffmpeg": ff.check_ffmpeg() is not None,
-            "channel_running": channel.engine.running}
+            "channels_running": len(registry.running())}
 
 
 config.ensure_dirs()
-app.mount("/preview", StaticFiles(directory=str(config.PREVIEW_DIR)), name="preview")
+# /preview/{channel_id}/live.m3u8 — parent dir mount covers all channels
+app.mount("/preview", StaticFiles(directory=str(config.CHANNELS_DIR)),
+          name="preview")
 app.mount("/media", StaticFiles(directory=str(config.MEDIA_DIR)), name="media")
 
 if FRONTEND_DIST.exists():

@@ -2,18 +2,30 @@ const j = (r) => {
   if (!r.ok) return r.json().then((b) => { throw new Error(b.detail || r.statusText) })
   return r.json()
 }
+const post = (url, body) =>
+  fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body ?? {}),
+  }).then(j)
+const del = (url) => fetch(url, { method: 'DELETE' }).then(j)
 
 export const api = {
   health: () => fetch('/api/health').then(j),
-  assets: () => fetch('/api/assets').then(j),
-  uploadAsset: (file, kind, name, onProgress) =>
+
+  channels: () => fetch('/api/channels').then(j),
+  createChannel: (name) => post('/api/channels', { name }),
+  deleteChannel: (cid) => del(`/api/channels/${cid}`),
+
+  assets: (cid) => fetch(`/api/channels/${cid}/assets`).then(j),
+  uploadAsset: (cid, file, kind, name, onProgress) =>
     new Promise((resolve, reject) => {
       const fd = new FormData()
       fd.append('file', file)
       fd.append('kind', kind)
       if (name) fd.append('name', name)
       const xhr = new XMLHttpRequest()
-      xhr.open('POST', '/api/assets')
+      xhr.open('POST', `/api/channels/${cid}/assets`)
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100))
       }
@@ -28,43 +40,27 @@ export const api = {
       xhr.onerror = () => reject(new Error('upload failed'))
       xhr.send(fd)
     }),
-  addUrlAsset: (url, kind, name) =>
-    fetch('/api/assets/url', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ url, kind, name: name || null }),
-    }).then(j),
-  deleteAsset: (id) => fetch(`/api/assets/${id}`, { method: 'DELETE' }).then(j),
+  addUrlAsset: (cid, url, kind, name) =>
+    post(`/api/channels/${cid}/assets/url`, { url, kind, name: name || null }),
+  deleteAsset: (cid, id) => del(`/api/channels/${cid}/assets/${id}`),
 
-  status: () => fetch('/api/channel/status').then(j),
-  start: (srt_url, rtmp_url) =>
-    fetch('/api/channel/start', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ srt_url: srt_url || null, rtmp_url: rtmp_url || null }),
-    }).then(j),
-  stop: () => fetch('/api/channel/stop', { method: 'POST' }).then(j),
-  take: (assetId) => fetch(`/api/channel/take/${assetId}`, { method: 'POST' }).then(j),
-  takeSlate: () => fetch('/api/channel/take/slate', { method: 'POST' }).then(j),
-  overlay: (body) =>
-    fetch('/api/channel/overlay', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    }).then(j),
+  status: (cid) => fetch(`/api/channels/${cid}/status`).then(j),
+  start: (cid) => post(`/api/channels/${cid}/start`),
+  stop: (cid) => post(`/api/channels/${cid}/stop`),
+  take: (cid, assetId) => post(`/api/channels/${cid}/take/${assetId}`),
+  takeSlate: (cid) => post(`/api/channels/${cid}/take/slate`),
+  overlay: (cid, body) => post(`/api/channels/${cid}/overlay`, body),
 
-  rundown: () => fetch('/api/rundown').then(j),
-  addRundownItem: (item) =>
-    fetch('/api/rundown', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(item),
-    }).then(j),
-  deleteRundownItem: (id) => fetch(`/api/rundown/${id}`, { method: 'DELETE' }).then(j),
-  asRun: () => fetch('/api/rundown/asrun').then(j),
+  addOutput: (cid, kind, target) => post(`/api/channels/${cid}/outputs`, { kind, target }),
+  removeOutput: (cid, outputId) => del(`/api/channels/${cid}/outputs/${outputId}`),
+
+  rundown: (cid) => fetch(`/api/channels/${cid}/rundown`).then(j),
+  addRundownItem: (cid, item) => post(`/api/channels/${cid}/rundown`, item),
+  deleteRundownItem: (cid, id) => del(`/api/channels/${cid}/rundown/${id}`),
+  asRun: (cid) => fetch(`/api/channels/${cid}/rundown/asrun`).then(j),
 }
 
-export function connectStatusWS(onStatus) {
+export function connectStatusWS(onChannels) {
   const proto = window.location.protocol === 'https:' ? 'wss' : 'ws'
   let ws
   let closed = false
@@ -73,7 +69,7 @@ export function connectStatusWS(onStatus) {
     ws.onmessage = (e) => {
       try {
         const msg = JSON.parse(e.data)
-        if (msg.type === 'status') onStatus(msg.data)
+        if (msg.type === 'status') onChannels(msg.channels)
       } catch { /* ignore */ }
     }
     ws.onclose = () => { if (!closed) setTimeout(open, 2000) }

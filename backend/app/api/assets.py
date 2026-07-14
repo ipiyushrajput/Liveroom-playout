@@ -1,5 +1,5 @@
-"""Asset library: multipart uploads, URL sources (SRT/RTMP/HLS/HTTP/MP4…),
-kind tagging (content | ad | filler), ffprobe metadata on register."""
+"""Per-channel asset library: multipart uploads (video or graphic images),
+URL sources (SRT/RTMP/HLS/HTTP/MP4…), kind tagging, ffprobe metadata."""
 
 import re
 import uuid
@@ -12,13 +12,18 @@ from sqlalchemy.orm import Session
 from .. import config
 from ..db import get_db
 from ..engine import ffmpeg as ff
-from ..engine.channel import channel
-from ..models import Asset, RundownItem
+from ..engine.channel import registry
+from ..models import Asset, Channel, RundownItem
 
-router = APIRouter(prefix="/api/assets", tags=["assets"])
+router = APIRouter(prefix="/api/channels/{channel_id}/assets", tags=["assets"])
 
-KINDS = {"content", "ad", "filler"}
+KINDS = {"content", "ad", "filler", "graphic"}
 CHUNK = 1024 * 1024
+
+
+def _require_channel(db: Session, channel_id: int):
+    if db.get(Channel, channel_id) is None:
+        raise HTTPException(404, "channel not found")
 
 
 def _safe_name(name: str) -> str:
@@ -44,14 +49,18 @@ def _apply_probe(asset: Asset, data: dict | None):
 
 
 @router.get("")
-def list_assets(db: Session = Depends(get_db)):
-    return [a.to_dict() for a in db.query(Asset).order_by(Asset.id).all()]
+def list_assets(channel_id: int, db: Session = Depends(get_db)):
+    _require_channel(db, channel_id)
+    return [a.to_dict() for a in
+            db.query(Asset).filter(Asset.channel_id == channel_id)
+            .order_by(Asset.id).all()]
 
 
 @router.post("", status_code=201)
-async def upload_asset(file: UploadFile, name: str = Form(None),
-                       kind: str = Form("content"),
+async def upload_asset(channel_id: int, file: UploadFile,
+                       name: str = Form(None), kind: str = Form("content"),
                        db: Session = Depends(get_db)):
+    _require_channel(db, channel_id)
     if kind not in KINDS:
         raise HTTPException(422, f"kind must be one of {sorted(KINDS)}")
     config.ensure_dirs()
@@ -65,13 +74,17 @@ async def upload_asset(file: UploadFile, name: str = Form(None),
             out.write(chunk)
 
     data = ff.probe(str(dest))
-    if not data or not any(s.get("codec_type") == "video"
-                           for s in data.get("streams", [])):
+    has_video = data and any(s.get("codec_type") == "video"
+                             for s in data.get("streams", []))
+    if not has_video:
         dest.unlink(missing_ok=True)
-        raise HTTPException(422, "file is not a playable video (ffprobe failed)")
-
-    asset = Asset(name=name or (file.filename or fname), kind=kind,
-                  source_type="file", location=str(dest), is_live=False)
+        raise HTTPException(422, "file is not a playable video or image "
+                                 "(ffprobe found no video stream)")
+    # graphics are still images; everything else must have a duration or be
+    # a container ffmpeg can pace
+    asset = Asset(channel_id=channel_id, name=name or (file.filename or fname),
+                  kind=kind, source_type="file", location=str(dest),
+                  is_live=False)
     _apply_probe(asset, data)
     db.add(asset)
     db.commit()
@@ -85,9 +98,13 @@ class UrlAsset(BaseModel):
 
 
 @router.post("/url", status_code=201)
-def add_url_asset(body: UrlAsset, db: Session = Depends(get_db)):
+def add_url_asset(channel_id: int, body: UrlAsset,
+                  db: Session = Depends(get_db)):
+    _require_channel(db, channel_id)
     if body.kind not in KINDS:
         raise HTTPException(422, f"kind must be one of {sorted(KINDS)}")
+    if body.kind == "graphic":
+        raise HTTPException(422, "graphics must be uploaded files")
     url = body.url.strip()
     allowed = ("http://", "https://") + ff.LIVE_SCHEMES
     if not url.lower().startswith(allowed):
@@ -98,8 +115,8 @@ def add_url_asset(body: UrlAsset, db: Session = Depends(get_db)):
     # yet), so failure to probe never rejects a live-scheme URL.
     data = ff.probe(url, timeout=12)
     live = ff.is_live_url(url, data)
-    asset = Asset(name=body.name or url, kind=body.kind, source_type="url",
-                  location=url, is_live=live)
+    asset = Asset(channel_id=channel_id, name=body.name or url, kind=body.kind,
+                  source_type="url", location=url, is_live=live)
     _apply_probe(asset, data)
     db.add(asset)
     db.commit()
@@ -107,12 +124,16 @@ def add_url_asset(body: UrlAsset, db: Session = Depends(get_db)):
 
 
 @router.delete("/{asset_id}")
-def delete_asset(asset_id: int, db: Session = Depends(get_db)):
+def delete_asset(channel_id: int, asset_id: int, db: Session = Depends(get_db)):
     asset = db.get(Asset, asset_id)
-    if not asset:
+    if not asset or asset.channel_id != channel_id:
         raise HTTPException(404, "asset not found")
-    if channel.current_asset_id == asset_id:
-        raise HTTPException(409, "asset is on air — take something else first")
+    try:
+        rt = registry.get(channel_id)
+        if rt.current_asset_id == asset_id:
+            raise HTTPException(409, "asset is on air — take something else first")
+    except LookupError:
+        pass
     db.query(RundownItem).filter(RundownItem.asset_id == asset_id).delete()
     db.delete(asset)
     db.commit()
