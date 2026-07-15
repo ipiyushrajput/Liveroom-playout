@@ -35,10 +35,10 @@ export default function Rundown({ cid, assets, status, onError }) {
   const now = Date.now()
 
   return (
-    <div className="rundown">
-      <div className="panel">
+    <>
+      <div className="card">
         <h3>Schedule an item</h3>
-        <div className="rundown-form">
+        <div className="row">
           <select value={assetId} onChange={(e) => setAssetId(e.target.value)}>
             <option value="">— pick an asset —</option>
             {assets.filter((a) => a.kind !== 'graphic').map((a) => (
@@ -50,10 +50,11 @@ export default function Rundown({ cid, assets, status, onError }) {
           <input type="datetime-local" value={startAt}
                  onChange={(e) => setStartAt(e.target.value)} />
           <input type="number" min="1" placeholder="duration s (optional)"
+                 style={{ maxWidth: 160 }}
                  value={duration} onChange={(e) => setDuration(e.target.value)} />
           <input placeholder="note (optional)" value={note}
                  onChange={(e) => setNote(e.target.value)} />
-          <button className="btn primary" disabled={!assetId || !startAt} onClick={add}>
+          <button className="btn" disabled={!assetId || !startAt} onClick={add}>
             Add to rundown
           </button>
         </div>
@@ -64,56 +65,64 @@ export default function Rundown({ cid, assets, status, onError }) {
         </div>
       </div>
 
-      <div className="panel">
-        <h3>Rundown</h3>
-        <table className="asset-table">
-          <thead>
-            <tr><th>Start (local)</th><th>Asset</th><th>Duration</th><th>Note</th><th /></tr>
-          </thead>
-          <tbody>
-            {items.map((i) => {
-              const t = new Date(i.start_at)
-              const past = t.getTime() < now
-              return (
-                <tr key={i.id} className={past ? 'past' : ''}>
-                  <td>{t.toLocaleString()}</td>
-                  <td>{i.asset ? i.asset.name : `#${i.asset_id}`}</td>
-                  <td>{i.duration ? `${i.duration}s` : 'to end / next'}</td>
-                  <td>{i.note || ''}</td>
-                  <td>
-                    <button className="btn small danger"
-                            onClick={() => api.deleteRundownItem(cid, i.id).then(refresh).catch(onError)}>
-                      delete
-                    </button>
-                  </td>
-                </tr>
-              )
-            })}
-            {items.length === 0 && (
-              <tr><td colSpan="5" className="hint">Nothing scheduled.</td></tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+      <div className="dual">
+        <div className="card">
+          <div className="card-head">
+            <h3>Rundown</h3>
+            <span className="badge">{items.length} items</span>
+          </div>
+          <table className="table">
+            <thead>
+              <tr><th>Start (local)</th><th>Asset</th><th>Duration</th><th>Note</th><th /></tr>
+            </thead>
+            <tbody>
+              {items.map((i) => {
+                const t = new Date(i.start_at)
+                const past = t.getTime() < now
+                return (
+                  <tr key={i.id} className={past ? 'past' : ''}>
+                    <td>{t.toLocaleString()}</td>
+                    <td><b>{i.asset ? i.asset.name : `#${i.asset_id}`}</b></td>
+                    <td>{i.duration ? `${i.duration}s` : 'to end / next'}</td>
+                    <td>{i.note || ''}</td>
+                    <td>
+                      <button className="btn ghost small"
+                              onClick={() => api.deleteRundownItem(cid, i.id).then(refresh).catch(onError)}>
+                        delete
+                      </button>
+                    </td>
+                  </tr>
+                )
+              })}
+              {items.length === 0 && (
+                <tr><td colSpan="5" className="empty">Nothing scheduled.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
 
-      <div className="panel">
-        <h3>As-run log</h3>
-        <table className="asset-table">
-          <thead><tr><th>Time</th><th>Program</th><th>Reason</th></tr></thead>
-          <tbody>
-            {asRun.map((e) => (
-              <tr key={e.id}>
-                <td>{new Date(e.started_at).toLocaleTimeString()}</td>
-                <td>{e.asset_name}</td>
-                <td>{e.reason}</td>
-              </tr>
-            ))}
-            {asRun.length === 0 && (
-              <tr><td colSpan="3" className="hint">Nothing aired yet.</td></tr>
-            )}
-          </tbody>
-        </table>
+        <div className="card">
+          <div className="card-head">
+            <h3>As-run log</h3>
+            <span className="badge">what actually aired</span>
+          </div>
+          <table className="table">
+            <thead><tr><th>Time</th><th>Program</th><th>Reason</th></tr></thead>
+            <tbody>
+              {asRun.map((e) => (
+                <tr key={e.id}>
+                  <td>{new Date(e.started_at).toLocaleTimeString()}</td>
+                  <td><b>{e.asset_name}</b></td>
+                  <td><span className="kind">{e.reason}</span></td>
+                </tr>
+              ))}
+              {asRun.length === 0 && (
+                <tr><td colSpan="3" className="empty">Nothing aired yet.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
-    </div>
+    </>
   )
 }
